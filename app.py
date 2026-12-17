@@ -9,6 +9,7 @@ from dotenv import load_dotenv
 from flask import jsonify
 
 from ml_insights import get_loom_anomalies, forecast_worker_weekly_production
+from auto_seed import ensure_up_to_date_records
 
 load_dotenv()
 
@@ -27,6 +28,7 @@ app = Flask(__name__)
 app.secret_key = os.getenv("FLASK_SECRET_KEY", "powerloom_secret_key")
 
 last_backup_time = None
+last_auto_seed_date = None
 
 
 from db_setup import setup_database
@@ -93,7 +95,7 @@ from datetime import date, timedelta
 @app.route("/")
 @login_required
 def home():
-    global last_backup_time
+    global last_backup_time, last_auto_seed_date
     now = datetime.now()
     if last_backup_time is None or (now - last_backup_time).total_seconds() > 86400:
         try:
@@ -101,6 +103,14 @@ def home():
             last_backup_time = now
         except Exception as e:
             print(f"Error creating auto-backup: {e}")
+
+    today_check = date.today()
+    if last_auto_seed_date != today_check:
+        try:
+            ensure_up_to_date_records("powerloom.db")
+            last_auto_seed_date = today_check
+        except Exception as e:
+            print(f"Error in auto-seed: {e}")
 
     conn = connect_db()
     cursor = conn.cursor()
@@ -122,7 +132,6 @@ def home():
     inactive_workers = cursor.fetchone()[0]
 
     # Today's Production
-    from datetime import date, timedelta
     today_dt = date.today()
     today = today_dt.isoformat()
 
